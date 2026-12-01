@@ -27,7 +27,7 @@ ComfyUI v0.43). Einsatz: **wiederkehrende Figur** – Foto einer Person → Figu
 Im Prompt heißen die Bilder `<image1>`, `<image2>`.
 
 Modelle: `qwen_image_2.1_turbo_int8_convrot.safetensors` (diffusion_models),
-`qwen3vl_8b_int8_convrot.safetensors` (text_encoders), `qwen_image_2.1_vae_bf16.safetensors` (vae).
+`qwen3vl_8b_bf16.safetensors` (text_encoders, 17,5 GB, [Comfy-Org/Qwen3-VL](https://huggingface.co/Comfy-Org/Qwen3-VL); int8 lief auf dem Mac nur auf der CPU und hing), `qwen_image_2.1_vae_bf16.safetensors` (vae).
 
 Gegenüber der Gallery-Vorlage gepatcht:
 - Prompt-Link geht direkt vom Subgraph-Eingang an `TextEncodeQwenImage21` (Link 743). Die Vorlage
