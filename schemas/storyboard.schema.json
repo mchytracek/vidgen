@@ -38,7 +38,20 @@
         "font": { "type": "string" },
         "characterRef": {
           "type": "string",
-          "description": "Wiederkehrende Figur, relativ zu assets/ (z. B. images/character_ref.png) – aus einem Foto mit tools/character.py; Szenen mit visual.character bekommen sie per Qwen Image Edit"
+          "description": "Eine wiederkehrende Figur (älteres Einzelfeld), relativ zu assets/ (z. B. images/character_ref.png) – aus einem Foto mit tools/character.py; für mehrere Figuren style.characters verwenden"
+        },
+        "characters": {
+          "type": "object",
+          "description": "Wiederkehrende Figuren per ID (z. B. vivi, mari, gerald) – aus Fotos mit tools/character.py ref/pick --name <id>; Szenen wählen sie mit visual.character",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["ref"],
+            "properties": {
+              "ref": { "type": "string", "description": "Referenzbild relativ zu assets/, z. B. images/character_vivi.png" },
+              "name": { "type": "string", "description": "Anzeigename, z. B. Tante Birgit" }
+            }
+          }
         },
         "characterStyle": {
           "type": "string",
@@ -82,7 +95,8 @@
         "tags": { "type": "string" },
         "bpm": { "type": "integer" },
         "volume": { "type": "number" },
-        "file": { "type": ["string", "null"], "description": "(auto) relativ zu assets/" }
+        "file": { "type": ["string", "null"], "description": "(auto) relativ zu assets/" },
+        "vocals": { "type": "string", "description": "Musikvideo: Gesangsspur (nur Stimme) relativ zu assets/, z. B. audio/vocals.wav – Default-Audio für visual.lipsync" }
       }
     },
     "compositor": { "enum": ["remotion", "hyperframes", "tesseract"] },
@@ -109,16 +123,61 @@
                 "type": "object",
                 "description": "Komponenten-Props; bei Clips setzt comfy_assets.py ggf. playbackRate (< 1), weil LTX die letzten ~2 s abblendet"
               },
-              "character": {
-                "description": "Referenzfigur (style.characterRef) in dieses Bild einsetzen: true oder {wear, action, seed} (englisch)",
+              "lipsync": {
+                "description": "Musikvideo: statt LTX einen Lip-Sync-Clip mit InfiniteTalk erzeugen (nur kind=clip) – Szenenbild + Ausschnitt der Gesangsspur; true oder Objekt",
                 "oneOf": [
                   { "type": "boolean" },
                   {
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
+                      "audio": { "type": "string", "description": "Gesangsspur relativ zu assets/ (Default: music.vocals) – möglichst nur Stimme" },
+                      "start": { "type": "number", "description": "Startzeit in der Gesangsspur in s (Default: Beginn der Szene im Video)" },
+                      "duration": { "type": "number", "description": "Länge in s (Default: duration der Szene)" },
+                      "prompt": { "type": "string", "description": "Kamera/Stimmung, englisch (Default: motionPrompt)" },
+                      "seed": { "type": "integer" },
+                      "audioScale": { "type": "number", "description": "Stärke der Audio-Steuerung (Default 1)" }
+                    }
+                  }
+                ]
+              },
+              "cutout": {
+                "type": "boolean",
+                "description": "Szenenbild zusätzlich freistellen (BiRefNet) → assets.cutout (RGBA-PNG)"
+              },
+              "character": {
+                "description": "Referenzfigur(en) per Qwen Image Edit in dieses Bild einsetzen: true (einzige Figur bzw. style.characterRef), \"vivi\", {id, target, wear, action, seed} oder eine Liste davon (max. 9; englisch; <image1> = Szenenbild, <image2>, <image3> … = Figuren in Listenreihenfolge)",
+                "oneOf": [
+                  { "type": "boolean" },
+                  { "type": "string" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string", "description": "Figur aus style.characters (ohne id: die einzige Figur bzw. style.characterRef)" },
+                      "target": { "type": "string", "description": "Welche Figur im Szenenbild ersetzt wird, z. B. 'the girl on the left' (Default: Hauptfigur bzw. erste/zweite … von links)" },
                       "wear": { "type": "string", "description": "z. B. 'They wear the white beekeeper suit of <image1>.' (Default: Outfit der Referenz)" },
                       "action": { "type": "string", "description": "Mimik/Handlung, z. B. 'Eyes closed in bliss, licking the honey dipper.'" },
                       "seed": { "type": "integer" }
+                    }
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 9,
+                    "items": {
+                      "oneOf": [
+                        { "type": "string" },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": { "type": "string", "description": "Figur aus style.characters (ohne id: die einzige Figur bzw. style.characterRef)" },
+                            "target": { "type": "string", "description": "Welche Figur im Szenenbild ersetzt wird, z. B. 'the girl on the left' (Default: Hauptfigur bzw. erste/zweite … von links)" },
+                            "wear": { "type": "string", "description": "z. B. 'They wear the white beekeeper suit of <image1>.' (Default: Outfit der Referenz)" },
+                            "action": { "type": "string", "description": "Mimik/Handlung, z. B. 'Eyes closed in bliss, licking the honey dipper.'" },
+                            "seed": { "type": "integer" }
+                          }
+                        }
+                      ]
                     }
                   }
                 ]
@@ -143,6 +202,7 @@
             "properties": {
               "image": { "type": "string" },
               "clip": { "type": "string" },
+              "cutout": { "type": "string", "description": "(auto) freigestelltes Szenenbild (visual.cutout)" },
               "audio": { "type": "string" },
               "render": { "type": "string" }
             }

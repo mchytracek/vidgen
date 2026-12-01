@@ -15,8 +15,9 @@ Nach jedem Schreiben: `python3 tools/storyboard.py validate`.
   das ist der wichtigste Hebel für ein einheitliches Video. Beispiel:
   `"flat vector illustration, clean geometric shapes, soft grain, limited palette of deep navy, coral and cream, generous negative space, no text"`.
 - `style.palette`, `style.font`: für Code-Szenen (Titel, Diagramme).
-- `style.characterRef`: wiederkehrende Figur aus einem Foto (setzt `tools/character.py pick`,
-  Ablauf im Skill `comfyui`, „Wiederkehrende Figur aus einem Foto“).
+- `style.characters`: wiederkehrende Figuren aus Fotos, per ID (`{"vivi": {"ref": "images/character_vivi.png",
+  "name": "Vivi"}}`; setzt `tools/character.py pick <seed> --name vivi`, Ablauf im Skill `comfyui`,
+  „Wiederkehrende Figur aus einem Foto“). Älteres Einzelfeld für genau eine Figur: `style.characterRef`.
 - `voice`, `music`, `compositor` aus dem Brief übernehmen.
 
 ## Visual-Arten pro Szene (`visual.kind`)
@@ -38,15 +39,29 @@ Faustregeln: ≥ 40 % `code`-Szenen (Präzision, Lesbarkeit), Clips sparsam
 - **Kein Text im Bild** anfordern – Schrift kommt immer aus dem Code (scharf, übersetzbar).
 - Freiraum für Overlays einplanen: „subject on the left third, empty space on the right“.
 - Wiederkehrende Figuren/Objekte mit identischer Beschreibung + gleichem `seed`.
-  Soll die Figur einer echten Person ähneln: `style.characterRef` + `visual.character` (unten).
+  Soll die Figur einer echten Person ähneln: `style.characters` + `visual.character` (unten).
 - `visual.motionPrompt` (nur `clip`): **eine** Bewegung + Kamera, z. B.
   „slow dolly-in, gears begin to turn, steam rises gently“. LTX-Clips 25 fps, 1280×720, so lang
   wie die Szene + 3 s Reserve (max. 10 s) – Szenen mit Clip daher **≤ 7,5 s** Sprechzeit planen.
 
 ## Figur einsetzen (`visual.character`)
 
-Mit `style.characterRef` ersetzt Qwen Image Edit die Hauptfigur des Z-Image-Bildes durch die
-Referenzfigur. `visual.prompt` beschreibt weiter Set, Handlung und eine ungefähr passende Figur.
+Qwen Image Edit ersetzt Figuren des Z-Image-Bildes durch Referenzfiguren aus `style.characters`
+(bzw. `style.characterRef`). `visual.prompt` beschreibt weiter Set, Handlung und ungefähr passende
+Figuren – **bei mehreren Figuren genau so viele Personen und ihre Position** („three people
+standing side by side: a girl on the left, a woman in the middle, a bearded man on the right“).
+
+| Form | Bedeutung |
+|------|-----------|
+| `true` | die einzige Figur bzw. `style.characterRef` |
+| `"vivi"` | Figur `vivi` aus `style.characters` |
+| `{"id": "vivi", "wear": …, "action": …, "target": …, "seed": …}` | mit Kleidung/Mimik/Ziel |
+| `["vivi", "mari", "gerald"]` / Liste aus Objekten | mehrere Figuren in einem Durchgang (max. 9) |
+
+`target` sagt, welche Figur im Szenenbild ersetzt wird („the girl on the left“); Default bei einer
+Figur „the main character“, bei mehreren „the first/second/third character from the left“ –
+die Listenreihenfolge also von links nach rechts wählen oder `target` setzen. `seed` gilt für den
+ganzen Tausch (erster gesetzter Wert).
 
 ```json
 "visual": {
@@ -64,7 +79,42 @@ Referenzfigur. `visual.prompt` beschreibt weiter Set, Handlung und eine ungefäh
 - **Mimik/Handlung immer in `action` nennen**, wenn sie für den Gag zählt – sonst lächelt die
   Figur neutral wie auf der Referenz.
 - Abweichende Kleidung (Anzug, Kostüm) in `wear` beschreiben, sonst trägt sie das Referenz-Outfit.
-- Englisch, `<image1>` = Szenenbild, `<image2>` = Referenzfigur.
+- Englisch, `<image1>` = Szenenbild, `<image2>`, `<image3>` … = Referenzfiguren in Listenreihenfolge.
+
+Mehrere Figuren:
+
+```json
+"character": [
+  { "id": "vivi", "target": "the girl on the left", "action": "She laughs and points at the cake." },
+  { "id": "mari", "target": "the woman in the middle" },
+  { "id": "gerald", "target": "the man on the right", "wear": "He wears a party hat and the outfit of <image4>." }
+]
+```
+
+## Musikvideo: Lip-Sync und Freistellen
+
+**Lip-Sync** (`visual.lipsync`, nur `kind: "clip"`): InfiniteTalk lässt die Figur im Szenenbild zur
+Gesangsspur singen – statt eines LTX-Clips. Gesangsspur (nur Stimme, Stems vorher trennen) unter
+`assets/audio/` ablegen und `music.vocals` setzen; der Ausschnitt beginnt automatisch beim
+Szenenbeginn im Video (Summe der vorherigen `duration`).
+
+```json
+"visual": {
+  "kind": "clip",
+  "prompt": "close-up of <Figur> singing on a small stage, warm spotlight …",
+  "character": "vivi",
+  "lipsync": { "prompt": "She sings passionately, slight head movement.", "start": 42.5 }
+}
+```
+
+- `true` genügt; `start`/`duration` nur, wenn die Szene nicht deckungsgleich mit dem Song liegt.
+- **Brustbild oder Porträt** im `prompt` – im Ganzkörperbild ist der Mund zu klein.
+- Kein `motionPrompt` nötig, keine LTX-Reserve: Clip = Szenenlänge, in Echtzeit.
+- Auf dem Mac ~10 min je 3 s (Segmente à 81 Frames, automatisch verkettet) – Lip-Sync-Szenen sparsam.
+
+**Freistellen** (`visual.cutout: true`, `image`/`clip`): BiRefNet legt zusätzlich
+`assets.cutout` (RGBA-PNG des Szenenbilds) an – für Code-Szenen, die die Figur vor eigenem
+Hintergrund zeigen.
 
 ## Szenen-Felder (Kurzreferenz)
 

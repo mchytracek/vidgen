@@ -13,12 +13,13 @@ import argparse
 import re
 import shutil
 
-from _common import die, load_sb, media_duration, project_dir, save_sb
+from _common import die, load_sb, media_duration, project_dir, save_sb, scene_characters, story_characters
 
 KINDS = {"image", "clip", "code", "hyperframes", "tesseract"}
 COMPOSITORS = {"remotion", "hyperframes", "tesseract"}
 STATUSES = ["brief", "story", "storyboard", "voice", "assets", "scenes", "review", "done"]
 WORDS_PER_SEC = 2.3
+LIPSYNC_KEYS = {"audio", "start", "duration", "prompt", "seed", "audioScale"}
 
 
 def validate(sb: dict) -> list[str]:
@@ -37,6 +38,11 @@ def validate(sb: dict) -> list[str]:
             errs.append(f"format.{k} muss Ganzzahl sein")
     if not sb["style"].get("imagePrompt"):
         errs.append("style.imagePrompt fehlt")
+    for cid, c in (sb["style"].get("characters") or {}).items():
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", cid):
+            errs.append(f"style.characters.{cid}: ID nur aus Kleinbuchstaben, Ziffern, - und _")
+        if not (c.get("ref") if isinstance(c, dict) else c):
+            errs.append(f"style.characters.{cid}: ref fehlt (tools/character.py pick … --name {cid})")
     ids = set()
     for i, s in enumerate(sb["scenes"]):
         where = f"scenes[{i}] ({s.get('id', '?')})"
@@ -54,20 +60,27 @@ def validate(sb: dict) -> list[str]:
             errs.append(f"{where}: visual.kind muss einer von {sorted(KINDS)} sein")
         if kind in ("image", "clip") and not v.get("prompt"):
             errs.append(f"{where}: visual.prompt fehlt für kind={kind}")
-        if kind == "clip" and not v.get("motionPrompt"):
+        if kind == "clip" and not v.get("motionPrompt") and not v.get("lipsync"):
             errs.append(f"{where}: visual.motionPrompt fehlt für kind=clip")
+        ls = v.get("lipsync")
+        if ls:
+            if kind != "clip":
+                errs.append(f"{where}: visual.lipsync nur für kind=clip")
+            if isinstance(ls, dict) and set(ls) - LIPSYNC_KEYS:
+                errs.append(f"{where}: visual.lipsync kennt nur {', '.join(sorted(LIPSYNC_KEYS))}")
+            if not ((ls.get("audio") if isinstance(ls, dict) else None) or (sb.get("music") or {}).get("vocals")):
+                errs.append(f"{where}: visual.lipsync braucht lipsync.audio oder music.vocals (Gesangsspur)")
+        if v.get("cutout") and kind not in ("image", "clip"):
+            errs.append(f"{where}: visual.cutout nur für kind=image/clip")
         if kind == "code" and not v.get("component"):
             errs.append(f"{where}: visual.component fehlt für kind=code")
         if v.get("component") == "ScreenshotFocus":
             errs += _check_screenshot(s, where, kind)
         char = v.get("character")
         if char:
-            if not sb["style"].get("characterRef"):
-                errs.append(f"{where}: visual.character gesetzt, aber style.characterRef fehlt (tools/character.py)")
             if kind not in ("image", "clip"):
                 errs.append(f"{where}: visual.character nur für kind=image/clip")
-            if isinstance(char, dict) and set(char) - {"wear", "action", "seed"}:
-                errs.append(f"{where}: visual.character kennt nur wear, action, seed")
+            errs += [f"{where}: {e}" for e in scene_characters(sb, char)[1]]
     return errs
 
 

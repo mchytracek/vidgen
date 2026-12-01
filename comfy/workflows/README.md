@@ -41,13 +41,22 @@ Gegenüber der Gallery-Vorlage gepatcht:
 | Slot | Bedeutung | Default |
 |------|-----------|---------|
 | `459.prompt` | Anweisung (englisch, `<image1>`/`<image2>`) | – |
-| `459.width` / `459.height` | Ausgabegröße (bei `459.switch=false`) | 1024 / 1024 → 16:9 **1344×768** |
+| `459.switch` | `true` = Ausgabegröße aus width/height; `false` = Größe von Bild 1 übernehmen (Vorlage) | false → die Tools setzen **true** |
+| `459.width` / `459.height` | Ausgabegröße (nur bei `459.switch=true`) | 1024 / 1024 → 16:9 **1344×768** |
 | `459.seed` | Seed | – |
 | `470.image` | Bild 1 (Dateiname in `input/`) | `example.png` |
 | `600.image` | Bild 2 / Referenz (nur `_edit_ref`) | `example.png` |
 | `461.filename_prefix` | Ausgabename | `Qwen_image_2.1` |
 
-Tipps: kleine Handyfotos vorher auf ≥ 1024 px hochskalieren. Beim Figurentausch Mimik/Handlung
+**Mehrere Figuren:** `tools/comfy_assets.py` erzeugt aus `_edit_ref` zur Laufzeit eine Arbeitskopie
+mit weiteren `LoadImage`-Nodes an `images.image_3` … `image_10` (Slots `601.image`, `602.image` …;
+max. 9 Figuren). Die Vorlage selbst bleibt bei zwei Bildern.
+
+**Mac (MPS):** Text-Encoder `qwen3vl_8b_bf16` statt int8 (int8 hing in der CPU-Dequantisierung) und
+ComfyUI mit `--gpu-only` starten, sonst läuft der Text-Encoder auf der CPU. Eingabebilder ≤ 1536 px
+(die Tools verkleinern automatisch) – ein 12-MP-Foto mit `switch=false` dauerte ~16 min.
+
+Tipps: kleine Handyfotos vorher auf ≥ 1024 px hochskalieren (macht `tools/character.py`). Beim Figurentausch Mimik/Handlung
 und abweichende Kleidung ausdrücklich nennen – sonst übernimmt Qwen den neutralen Ausdruck und
 die Kleidung der Referenz (z. B. Imkeranzug wird zum Hemd).
 
@@ -111,6 +120,77 @@ Modelle installiert (geprüft 2026-11-08, Größen = Hugging Face). Benötigt `a
 | `98.seconds`, `94.duration` | Dauer in Sekunden – **beide** setzen. `99` ist ein reiner UI-Primitive (speist beide im Editor), comfy-cli ≥ 1.13 lehnt Slots darauf ab |
 | `109.value` | Seed |
 | `111.filename_prefix` | Ausgabename |
+
+## Musikvideo-Workflows (gebaut mit `scripts/build-musicvideo-workflows.py`)
+
+Aus den offiziellen Vorlagen abgeleitet, fp8-Lader auf bf16/fp16 umgestellt (Mac: fp8 lädt auf MPS nicht);
+Wan Animate bleibt int8 – mit bf16 (32,8 GB) + Text-Encoder + Pose-Cache lief der Mac (96 GB) in den Swap.
+Modelle: `scripts/models-musicvideo.sh --all`. ComfyUI mit `--gpu-only` starten. Neu bauen, wenn
+Comfy-Org die Vorlagen ändert: `python3 scripts/build-musicvideo-workflows.py`.
+Vor dem ersten Lauf prüfen: `python3 tools/_common.py comfy validate --workflow comfy/workflows/<datei>` und
+`python3 tools/_common.py comfy workflow slots comfy/workflows/<datei>` (Slot-Namen unten gegenprüfen).
+
+### `video_infinitetalk_lipsync.json` – Lip-Sync (Bild + Gesang/Sprache → Video)
+
+InfiniteTalk (Wan 2.1 I2V 14B 480p + Patch *single*), **ein** Sprecher, **ein** Segment.
+Das Audio wird ab Sekunde 0 benutzt → vorher auf den Szenenausschnitt schneiden
+(`ffmpeg -ss <start> -t <dauer> -i song.wav seg.wav`), am besten nur die Gesangsspur
+(Stems trennen, z. B. mit Demucs) – Instrumente stören die Mundbewegung.
+
+| Slot | Bedeutung | Default |
+|------|-----------|---------|
+| `32.image` | Startbild/Figur (Datei in `input/`) | – |
+| `24.audio` | Audio (Datei in `input/`) | – |
+| `188.text` | Prompt (Kamera/Stimmung, englisch) | – |
+| `188.length` | Frames (25 fps, 4n+1: 81 ≈ 3,2 s) | 81 |
+| `188.audio_scale` | Stärke der Audio-Steuerung | 1 |
+| `188.noise_seed` | Seed | – |
+| `149.value` / `150.value` | Breite / Höhe (Vielfache von 16) – **Seitenverhältnis wie das Bild**, sonst wird mittig beschnitten (Mund ggf. außerhalb) | 832 / 480 |
+| `162.filename_prefix` | Ausgabename | `video/vidgen_lipsync` |
+
+✅ getestet 2026-12-01 (Mac Studio, 96 GB): 81 Frames 480×832 in ~10 min.
+
+**Längere Passagen:** `video_infinitetalk_lipsync_extend.json` – gleiche Slots plus `400.file`
+(bisheriges Video in `input/`). InfiniteTalk nimmt dessen letzte 9 Frames als Bewegungskontext und
+liest das Audio ab Frame `len(previous) − 9`; das Audio bleibt also die ganze Passage ab Szenenbeginn.
+Die ersten 9 Frames jedes Folgesegments wiederholen das Ende und werden beim Zusammensetzen
+verworfen. `tools/comfy_assets.py` erledigt das für Szenen mit `visual.lipsync` automatisch.
+
+### `video_wan_animate2_motion.json` – Motion Transfer (Figur + Tanzvideo → Video)
+
+⚠ **Läuft auf Apple Silicon derzeit nicht** (Stand 2026-12-01, ComfyUI 0.47): schon bei 33 Frames
+30–60 GB Swap, kein einziger Sampling-Schritt – unabhängig von bf16/int8 und Pose-Cache. Auf
+CUDA-Rechnern nutzbar.
+
+Wan Animate 2 Distilled (**int8**, 10 Steps LCM), ein Durchgang. Resize im Subgraph auf `bilinear` statt `area` (MPS). Die Tonspur des Bewegungsvideos wird
+übernommen. Keine Posen-Vorverarbeitung nötig.
+
+| Slot | Bedeutung | Default |
+|------|-----------|---------|
+| `189.image` | Referenzfigur (z. B. `assets/images/character_vivi.png`, hochgeladen) | – |
+| `240.file` | Bewegungsvideo (Datei in `input/`) | – |
+| `605.value` | Figur + Hintergrund („Character appearance description: … Background description: …“) | – |
+| `604.value` | Beschreibung der Bewegung im Video | – |
+| `261.length` | Frames (81 ≈ 2,7 s bei 30 fps) | 81 |
+| `261.resize_type.width` / `261.resize_type.height_1` | Ausgabegröße | 482 / 854 (hochkant) |
+| `261.pose_strength_1` / `261.reference_image_strength_1` | Gewichtung Bewegung / Figur | 1 / 1 |
+| `261.noise_seed` | Seed | – |
+| `246.filename_prefix` | Ausgabename | `video/vidgen_animate` |
+
+Pose-Cache (`261.device_1`=gpu, `261.dtype_1`=default) halbiert die Rechenzeit, braucht aber ~12 GB RAM (480×832, 81 Frames). Auf dem Mac (96 GB, Text-Encoder bleibt mit `--gpu-only` geladen) `261.dtype_1=int8` (~6 GB) oder `int4` setzen – gemessen lag ein Lauf mit `default` bei > 110 GB Prozessspeicher.
+
+### `image_birefnet_rmbg.json` – Freistellen (Bild → RGBA-PNG)
+
+BiRefNet, in ComfyUI eingebaut (`models/background_removal/birefnet.safetensors`).
+
+| Slot | Bedeutung |
+|------|-----------|
+| `17.image` | Eingabebild (Datei in `input/`) |
+| `18.filename_prefix` | Ausgabename (Default `vidgen_rmbg`) |
+
+✅ getestet 2026-12-01. In vidgen: `visual.cutout: true` → `assets.cutout`.
+
+Video freistellen: ComfyUI-RMBG (`VRMBG`, SAM 2) – noch kein vidgen-Workflow.
 
 ## Neue Workflows hinzufügen
 

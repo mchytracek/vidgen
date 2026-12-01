@@ -59,12 +59,18 @@ Soll eine echte Person (oder ein Maskottchen) als Figur durch das Video führen,
 eine Textbeschreibung nicht: Z-Image trifft keine Ähnlichkeit, und jede Szene variiert.
 Stattdessen:
 
-1. `python3 tools/character.py ref images/<foto>.png` – Qwen Image 2.1 Edit macht aus dem
+1. `python3 tools/character.py ref images/<foto>.jpg --name <id>` – Qwen Image 2.1 Edit macht aus dem
    Foto 3 Figurvarianten im Stil von `style.imagePrompt` (bzw. `style.characterStyle`);
-   Vergleich mit dem Foto: `review/character/ref_grid.png`. **Ansehen und dem User zeigen**
+   Vergleich mit dem Foto: `review/character/<id>/ref_grid.png`. **Ansehen und dem User zeigen**
    (Gate – die Figur prägt das ganze Video). Weitere Seeds/`--waist-up`/`--prompt` bei Bedarf.
-2. `python3 tools/character.py pick <seed>` → `assets/images/character_ref.png`, `style.characterRef`.
-3. In jeder Szene mit der Figur `visual.character` setzen (Skill `storyboard`).
+   Große Fotos verkleinert das Tool auf ≤ 1536 px (sonst ~16 min pro Variante auf dem Mac).
+2. `python3 tools/character.py pick <seed> --name <id> [--label "Tante Birgit"]` →
+   `assets/images/character_<id>.png`, `style.characters.<id>`. Für jede weitere Person
+   (Vivi, Mari, Gerald …) Schritte 1–2 mit eigener `--name` wiederholen; `character.py list` zeigt alle.
+   Ohne `--name`: altes Einzelfeld `style.characterRef` (eine Figur).
+3. In jeder Szene mit Figuren `visual.character` setzen – `"vivi"` oder `["vivi", "mari"]`
+   bzw. Objekte mit `target`/`action`/`wear` (Skill `storyboard`). Alle Figuren einer Szene
+   setzt Qwen in **einem** Durchgang ein (Szenenbild + je Figur ein Referenzbild, max. 9).
    `visual.prompt` beschreibt Set, Handlung und eine ungefähr passende Figur – Z-Image liefert
    den Bildaufbau (`images/<id>_base.png`), Qwen setzt die Referenzfigur ein.
 4. `python3 tools/comfy_assets.py --kind image` und die Bilder ansehen. Passt Mimik oder
@@ -87,6 +93,14 @@ als Referenz ablegen (`style.characterRef`) und genauso per `visual.character` e
 | Clip ohne Bild | LTX-2.3 t2v | 1280×720 | Slot-Namen weichen ab! |
 | Sprache | ChatterBox Multilingual | – | siehe Skill `voiceover` |
 | Musik | ACE-Step 1.5 XL Turbo | – | `[instrumental]`, Lautstärke im Mix 0.10–0.18 |
+
+**Musikvideo:** Lip-Sync `visual.lipsync` → InfiniteTalk (`video_infinitetalk_lipsync*.json`, ~10 min je
+3 s auf dem Mac, Segmente automatisch), Freistellen `visual.cutout` → BiRefNet (`image_birefnet_rmbg.json`),
+beides über `tools/comfy_assets.py` (Skill `storyboard`). Motion Transfer (`video_wan_animate2_motion.json`)
+**läuft auf Apple Silicon derzeit nicht** (Swap, kein Fortschritt). Video-Freistellen nur per ComfyUI-RMBG
+(VRMBG, SAM 2), noch ohne vidgen-Workflow. Slots: `comfy/workflows/README.md`. Modelle: `scripts/models-musicvideo.sh --all` auf dem
+ComfyUI-Rechner. Auf dem Mac nur bf16/fp16 (fp8 lädt auf MPS nicht) und ComfyUI mit `--gpu-only`;
+14B-Videomodelle sind dort langsam – kurze Clips in 480p, Distill/LightX2V (wenige Steps).
 
 Ausgaben des Compositors werden auf Zielauflösung skaliert (Bilder `cover`).
 
@@ -134,9 +148,19 @@ comfy-mcp damit (`COMFYUI_URL`), die Python-Tools geben sie als `COMFY_LOCAL_URL
   laden object_info im lokalen Modus nur von Loopback-Adressen (SSRF-Schutz, Fehler
   „Refusing to fetch object_info from non-loopback host“). `tools/_common.py` holt es deshalb
   selbst vom konfigurierten Server und übergibt es per `--input` – `tts.py`/`comfy_assets.py`
-  laufen remote ohne Tunnel. Von Hand: `curl -o /tmp/oi.json $URL/object_info`, dann
-  `--input /tmp/oi.json`. MCP-Werkzeuge mit Slot-/Validierungszugriff können remote an
-  derselben Sperre scheitern – dann die Python-Tools bzw. comfy-cli mit `--input` nehmen.
+  laufen remote ohne Tunnel.
+- **MCP `set_workflow_slot`, `list_workflow_slots`, `validate_workflow` scheitern remote** an
+  dieser Sperre (comfy-mcp holt object_info von 127.0.0.1). Bei entferntem ComfyUI stattdessen
+  den Wrapper nehmen – gleiche comfy-cli-Befehle, object_info kommt automatisch vom Server:
+  ```bash
+  python3 tools/_common.py comfy workflow set-slot video/.work/s03_image.json 57.text="…" 57.seed=7
+  python3 tools/_common.py comfy workflow slots comfy/workflows/image_z_image_turbo.json
+  python3 tools/_common.py comfy validate --workflow comfy/workflows/video_ltx2_3_i2v.json
+  ```
+  Ausführen (`run_workflow`/`job`) und `upload_file`/`fetch_outputs` funktionieren über MCP remote normal.
+- **Lange Jobs:** Gibt `comfy run` nach dem Timeout auf, warten `comfy_assets.py`/`character.py`
+  weiter und holen das Ergebnis aus der ComfyUI-History (erkannt am `filename_prefix`). Über MCP:
+  `job(action='status')` bzw. `fetch_outputs(prompt_id)` statt neu zu starten.
 - `download_model`, `install_node`, `restart_comfyui`, `update_comfyui` wirken auf
   **diesen** Rechner, nicht auf den Server – Modelle/Custom Nodes auf dem Server selbst
   installieren (User bitten) und danach `validate_workflow` erneut prüfen.

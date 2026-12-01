@@ -426,8 +426,8 @@ Hersteller-Skills (von `setup.sh` global nach `~/.claude/skills`, nicht im Repo)
 scripts/init.sh "Demo"
 python3 tools/tts.py --backend say      # Entwurfsstimme, setzt Timing
 python3 tools/comfy_assets.py           # Bilder/Clips/Musik aus ComfyUI
-# optional, wiederkehrende Figur aus einem Foto (vor comfy_assets.py):
-python3 tools/character.py ref images/person.png && python3 tools/character.py pick 2
+# optional, wiederkehrende Figuren aus Fotos (vor comfy_assets.py), je Person:
+python3 tools/character.py ref images/vivi.jpg --name vivi && python3 tools/character.py pick 2 --name vivi
 python3 tools/tts.py --try "Tobi=Tobie,Tohbie"   # Hörproben für Eigennamen
 (cd video/remotion && npx remotion render Explainer ../renders/final.mp4)
 python3 tools/review.py                 # Kontaktbögen, Lautheit (braucht ffmpeg)
